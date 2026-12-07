@@ -164,6 +164,7 @@ function parseNumber(s, mode) {
   else if (lastDot >= 0 || lastComma >= 0) {
     const sepc = lastDot >= 0 ? "." : ",";
     const parts = t.split(sepc);
+    // one separator followed by exactly three digits is a thousands separator; otherwise a decimal mark
     dec = (parts.length > 2 || parts[parts.length - 1].length === 3) ? null : sepc;
   }
   const thou = dec === "," ? "." : dec === "." ? "," : null;
@@ -188,13 +189,20 @@ function parseDate(s, dayFirst) {
   if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ t].*)?$/))) return iso(+m[1], +m[2], +m[3]);
   if ((m = t.match(/^(\d{1,2})[-.](\d{1,2})[-.](\d{2,4})$/))) return iso(+m[3], +m[2], +m[1]);
   if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/))) {
-    const a = +m[1], b = +m[2];
-    if (a > 12 && b <= 12) return iso(+m[3], b, a);
-    if (b > 12 && a <= 12) return iso(+m[3], a, b);
+    let a = +m[1], b = +m[2];
+    if (a > 12 && b <= 12) return iso(+m[3], b, a);       // must be day first
+    if (b > 12 && a <= 12) return iso(+m[3], a, b);       // must be month first
     return dayFirst ? iso(+m[3], b, a) : iso(+m[3], a, b);
   }
   if ((m = t.match(/^(\d{1,2})\.?\s+([a-zæøå]+)\.?\s+(\d{4})$/)) && MONTHS[m[2]]) return iso(+m[3], MONTHS[m[2]], +m[1]);
   if ((m = t.match(/^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/)) && MONTHS[m[1]]) return iso(+m[3], MONTHS[m[1]], +m[2]);
+  if (/^\d{5}$/.test(t)) {                                // Excel serial date (1955-2064)
+    const n = +t;
+    if (n > 20000 && n < 60000) {
+      const dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
+      return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+    }
+  }
   return null;
 }
 
