@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Cleaner</title>
+<meta name="description" content="Clean messy CSV and Excel files in the browser: text, numbers, dates, duplicates and name variants, with a full change log. Your data never leaves your computer.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #5d6779; --line: #dde1e8;
+  --accent: #1f4e79; --accent-soft: #e6eef7; --changed: #fff4d6; --bad: #fde3e1; --bad-ink: #a12a1f; --ok: #1e7d4f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --panel: #1b2029; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2c3340;
+    --accent: #7fb0e0; --accent-soft: #1f2b3a; --changed: #3a3320; --bad: #45201d; --bad-ink: #ffb4ab; --ok: #6fd3a0;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #1b2029; --ink: #e6e9ef; --muted: #9aa3b2; --line: #2c3340;
+  --accent: #7fb0e0; --accent-soft: #1f2b3a; --changed: #3a3320; --bad: #45201d; --bad-ink: #ffb4ab; --ok: #6fd3a0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 20px 16px 8px; max-width: 1300px; margin: 0 auto; }
+h1 { margin: 0 0 4px; font-size: 24px; }
+header p { margin: 0; color: var(--muted); }
+main { max-width: 1300px; margin: 0 auto; padding: 8px 16px 40px; display: grid; grid-template-columns: 320px 1fr; gap: 16px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.panel h2 { font-size: 15px; margin: 0 0 10px; }
+.side { display: flex; flex-direction: column; gap: 16px; }
+label { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; cursor: pointer; }
+label small { color: var(--muted); display: block; }
+select, input[type=number], input[type=range] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
+button { font: inherit; border: 1px solid var(--accent); background: var(--accent); color: #fff; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
+button.ghost { background: transparent; color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.drop { border: 2px dashed var(--line); border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); }
+.drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.stat { background: var(--accent-soft); border-radius: 8px; padding: 8px 10px; }
+.stat b { display: block; font-size: 20px; }
+.stat span { color: var(--muted); font-size: 13px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 10px; flex-wrap: wrap; }
+.tabs button { background: transparent; color: var(--muted); border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 10px; }
+.tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+.tablewrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; }
+th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+td.changed { background: var(--changed); }
+td.bad { background: var(--bad); color: var(--bad-ink); }
+td .before { display: block; color: var(--muted); font-size: 11px; text-decoration: line-through; }
+.coltype { display: grid; grid-template-columns: 1fr 110px; gap: 6px; align-items: center; margin: 4px 0; font-size: 13px; }
+.coltype span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair { display: grid; grid-template-columns: 1fr 1fr 60px 170px; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+@media (max-width: 600px) { .pair { grid-template-columns: 1fr 1fr; } }
+.muted { color: var(--muted); }
+.note { font-size: 13px; color: var(--muted); margin-top: 8px; }
+.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Data Cleaner</h1>
+  <p>Clean a messy CSV or Excel file: text, numbers, dates, duplicates and spelling variants of names, with a log of every change.
+     Everything runs in your browser; the file is never uploaded.</p>
+</header>
+<main>
+  <div class="side">
+    <section class="panel">
+      <h2>1. Load data</h2>
+      <div class="drop" id="drop">Drop a .csv or .xlsx file here<br>
+        <input type="file" id="file" accept=".csv,.txt,.xlsx,.xls"></div>
+      <div class="row" style="margin-top:10px"><button class="ghost" id="sample">Try a messy sample file</button></div>
+      <p class="note" id="loaded"></p>
+    </section>
+
+    <section class="panel">
+      <h2>2. Column types</h2>
+      <div id="types" class="muted">Load a file first. Types are guessed from the values and can be changed.</div>
+    </section>
+
+    <section class="panel">
+      <h2>3. Cleaning rules</h2>
+      <label><input type="checkbox" id="r_trim" checked><span>Trim and collapse spaces<small>"  Acme   A/S " becomes "Acme A/S"</small></span></label>
+      <label><input type="checkbox" id="r_null" checked><span>Treat N/A, -, null, ? as blank</span></label>
+      <label><span style="min-width:90px">Text case</span>
+        <select id="r_case"><option value="none">Keep as is</option><option value="title">Title Case</option><option value="upper">UPPER</option><option value="lower">lower</option></select></label>
+      <label><span style="min-width:90px">Decimals</span>
+        <select id="r_dec"><option value="auto">Detect per value</option><option value="comma">Comma (1.234,56)</option><option value="point">Point (1,234.56)</option></select></label>
+      <label><span style="min-width:90px">Dates like 03/04</span>
+        <select id="r_dayfirst"><option value="day">Day first (3 April)</option><option value="month">Month first (4 March)</option></select></label>
+      <label><input type="checkbox" id="r_dupes" checked><span>Remove exact duplicate rows<small>after cleaning, so "Acme " and "Acme" count as the same</small></span></label>
+      <div class="row" style="margin-top:10px"><button id="run" disabled>Clean</button></div>
+    </section>
+
+    <section class="panel">
+      <h2>4. Spelling variants</h2>
+      <label><span style="min-width:90px">Column</span><select id="f_col" disabled></select></label>
+      <label><span style="min-width:90px">Similarity</span><input type="range" id="f_thr" min="0.80" max="0.98" step="0.01" value="0.90"><b id="f_thr_v">0.90</b></label>
+      <p class="note">Pairs above the threshold are only suggestions. You decide which are the same; nothing is merged automatically,
+        because a wrong merge usually costs more than a manual check.</p>
+      <div class="row"><button class="ghost" id="f_run" disabled>Find variants</button></div>
+    </section>
+
+    <section class="panel">
+      <h2>5. Export</h2>
+      <label><span style="min-width:90px">Separator</span><select id="sep"><option value=";">Semicolon (Danish Excel)</option><option value=",">Comma</option></select></label>
+      <div class="row"><button id="dl" disabled>Cleaned file</button><button class="ghost" id="dl_log" disabled>Change log</button></div>
+    </section>
+  </div>
+
+  <section class="panel">
+    <div class="stats" id="stats"></div>
+    <div class="tabs">
+      <button class="on" data-tab="t_data">Data</button>
+      <button data-tab="t_issues">Needs attention</button>
+      <button data-tab="t_variants">Spelling variants</button>
+      <button data-tab="t_log">Change log</button>
+    </div>
+    <div id="t_data"><div class="tablewrap" id="grid"><p class="muted" style="padding:10px">No data yet.</p></div>
+      <p class="note">Yellow = changed (old value shown crossed out). Red = could not be read as the column's type; check it by hand. The first 500 rows are shown; exports contain all rows.</p></div>
+    <div id="t_issues" class="hidden"><div class="tablewrap" id="issues"></div></div>
+    <div id="t_variants" class="hidden"><div id="variants" class="muted">Run "Find variants" after cleaning.</div></div>
+    <div id="t_log" class="hidden"><div class="tablewrap" id="log"></div></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let raw = null;       // {cols, rows} as loaded, all values strings
+let types = {};       // col -> 'text' | 'number' | 'date'
+let result = null;    // {rows, cells, removed, log}
+let fileName = "data";
+
+// ---------- loading ----------
+function setData(cols, rows, name) {
+  cols = cols.map((c, i) => String(c || "").trim() || `Column ${i + 1}`);
+  raw = { cols, rows: rows.map(r => cols.map((_, i) => r[i] == null ? "" : String(r[i]))) };
+  fileName = name.replace(/\.[^.]+$/, "");
+  types = {};
+  cols.forEach((c, i) => types[c] = guessType(raw.rows.map(r => r[i])));
+  result = null;
+  $("loaded").textContent = `${name}: ${raw.rows.length} rows, ${cols.length} columns`;
+  $("run").disabled = false;
+  renderTypes(); renderStats(); renderGrid(); renderTabs();
+}
+
+function loadFile(f) {
+  const ext = f.name.split(".").pop().toLowerCase();
+  if (ext === "xlsx" || ext === "xls") {
+    f.arrayBuffer().then(buf => {
+      const wb = XLSX.read(buf, { cellDates: false });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const arr = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "" });
+      setData(arr[0] || [], arr.slice(1).filter(r => r.some(v => String(v).trim() !== "")), f.name);
+    });
+  } else {
+    Papa.parse(f, { skipEmptyLines: "greedy", complete: res => setData(res.data[0] || [], res.data.slice(1), f.name) });
+  }
+}
+
+$("file").addEventListener("change", e => e.target.files[0] && loadFile(e.target.files[0]));
+const drop = $("drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); e.dataTransfer.files[0] && loadFile(e.dataTransfer.files[0]); });
+
+$("sample").addEventListener("click", () => {
+  // Fictional customers and invoices, deliberately messy.
+  const csv = `Customer;Invoice date;Amount;Country;Email
+  Nordlys ApS ;03-04-2026;1.250,00 kr;Denmark;info@nordlys.example
+Nordlys Aps;2026-04-03;1250;denmark;info@nordlys.example
+NORDLYS APS;3. april 2026;1.250,00;DK;info@nordlys.example
+Bølge Consult A/S;15/04/2026;"12,500.50";Denmark;kontakt@bolge.example
+Bolge Consult A/S;15.04.2026;12500,5;Denmark;kontakt@bolge.example
+Fjord & Co;2026-04-18;(350,00);Norway;
+Fjord and Co;18-04-2026;-350;Norway;N/A
+Skovgaard Revision;2026-04-20;8 400;Denmark;mail@skovgaard.example
+Skovgård Revision;20-04-2026;8400,00;Denmark;mail@skovgaard.example
+Hansen   Transport;2026-04-22;2.100,75;Denmark;-
+Hansen Transport;2026-04-22;2.100,75;Denmark;-
+Atlas Trading Ltd;04/22/2026;980.40;United Kingdom;sales@atlas.example
+Atlas Trading Limited;2026-04-23;980,40;UK;sales@atlas.example
+Lindholm Data;not yet;4500;Denmark;null
+Lindholm Data;2026-04-25;4.5k;Denmark;
+Møller Byg A/S;46138;15.000,00;Denmark;moller@byg.example
+Moller Byg;2026-04-26;15000;Denmark;moller@byg.example
+Vestergaard IT;2026-04-27;?;Denmark;it@vestergaard.example
+Kastrup Catering;27-04-2026;  640,00 ;Denmark;kontakt@kastrup.example
+Kastrup Catering;27-04-2026;640;Denmark;kontakt@kastrup.example`;
+  const res = Papa.parse(csv, { delimiter: ";", skipEmptyLines: true });
+  setData(res.data[0], res.data.slice(1), "sample_customers.csv");
+});
+
+// ---------- parsing ----------
+const NULLS = new Set(["n/a", "na", "-", "--", "null", "none", "nan", "?", "#n/a"]);
+const MONTHS = { jan: 1, januar: 1, january: 1, feb: 2, februar: 2, february: 2, mar: 3, marts: 3, march: 3, apr: 4, april: 4,
+  maj: 5, may: 5, jun: 6, juni: 6, june: 6, jul: 7, juli: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
+  okt: 10, oct: 10, oktober: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 };
+
+function parseNumber(s, mode) {
+  let t = String(s).trim().toLowerCase();
+  if (!t) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+  t = t.replace(/(dkk|kr\.?|eur|usd|€|\$|£)/g, "").replace(/[\s ']/g, "");
+  if (t.endsWith("-")) { neg = true; t = t.slice(0, -1); }
+  if (t.startsWith("-")) { neg = !neg; t = t.slice(1); }
+  if (!/^[\d.,]+$/.test(t) || !/\d/.test(t)) return null;
+  const lastDot = t.lastIndexOf("."), lastComma = t.lastIndexOf(",");
+  let dec = null;
+  if (mode === "comma") dec = ",";
+  else if (mode === "point") dec = ".";
+  else if (lastDot >= 0 && lastComma >= 0) dec = lastDot > lastComma ? "." : ",";
+  else if (lastDot >= 0 || lastComma >= 0) {
+    const sepc = lastDot >= 0 ? "." : ",";
+    const parts = t.split(sepc);
+    // one separator followed by exactly three digits is a thousands separator; otherwise a decimal mark
+    dec = (parts.length > 2 || parts[parts.length - 1].length === 3) ? null : sepc;
+  }
+  const thou = dec === "," ? "." : dec === "." ? "," : null;
+  if (thou) t = t.split(thou).join("");
+  if (dec) { if (t.split(dec).length > 2) return null; t = t.replace(dec, "."); }
+  else t = t.replace(/[.,]/g, "");
+  const v = Number(t);
+  return Number.isFinite(v) ? (neg ? -v : v) : null;
+}
+
+function iso(y, m, d) {
+  if (y < 100) y += 2000;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function parseDate(s, dayFirst) {
+  const t = String(s).trim().toLowerCase();
+  if (!t) return null;
+  let m;
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ t].*)?$/))) return iso(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{1,2})[-.](\d{1,2})[-.](\d{2,4})$/))) return iso(+m[3], +m[2], +m[1]);
+  if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/))) {
+    let a = +m[1], b = +m[2];
+    if (a > 12 && b <= 12) return iso(+m[3], b, a);       // must be day first
+    if (b > 12 && a <= 12) return iso(+m[3], a, b);       // must be month first
+    return dayFirst ? iso(+m[3], b, a) : iso(+m[3], a, b);
+  }
+  if ((m = t.match(/^(\d{1,2})\.?\s+([a-zæøå]+)\.?\s+(\d{4})$/)) && MONTHS[m[2]]) return iso(+m[3], MONTHS[m[2]], +m[1]);
+  if ((m = t.match(/^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/)) && MONTHS[m[1]]) return iso(+m[3], MONTHS[m[1]], +m[2]);
+  if (/^\d{5}$/.test(t)) {                                // Excel serial date (1955-2064)
+    const n = +t;
+    if (n > 20000 && n < 60000) {
+      const dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000);
+      return iso(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+    }
+  }
+  return null;
+}
+
+function isNullish(v) { return NULLS.has(String(v).trim().toLowerCase()); }
+
+function guessType(values) {
+  const vals = values.map(v => String(v).trim()).filter(v => v && !isNullish(v));
+  if (!vals.length) return "text";
+  const share = f => vals.filter(f).length / vals.length;
+  const dateLike = v => parseDate(v, true) && !/^\d{5}$/.test(v);
+  if (share(dateLike) >= 0.6) return "date";
+  if (share(v => parseNumber(v, "auto") !== null) >= 0.7) return "number";
+  return "text";
+}
+
+function titleCase(s) {
+  return s.toLowerCase().replace(/(^|[\s\-/&(])([a-zæøåäöü])/g, (_, a, b) => a + b.toUpperCase())
+          .replace(/\b(A\/s|Aps|I\/s|P\/s|Ltd|Gmbh|Ab|As|Llc|Inc|It)\b/g, w => ({ "A/s": "A/S", "Aps": "ApS", "I/s": "I/S", "P/s": "P/S", "Gmbh": "GmbH", "Llc": "LLC", "It": "IT", "As": "AS", "Ab": "AB" }[w] || w));
+}
+
+// ---------- cleaning ----------
+function clean() {
+  const opt = { trim: $("r_trim").checked, nul: $("r_null").checked, kase: $("r_case").value, dec: $("r_dec").value,
+                dayFirst: $("r_dayfirst").value === "day", dupes: $("r_dupes").checked };
+  const log = [];
+  const out = raw.rows.map((row, ri) => row.map((v, ci) => {
+    const col = raw.cols[ci], type = types[col];
+    let x = v, rules = [], bad = false;
+    if (opt.trim) { const y = x.replace(/\s+/g, " ").trim(); if (y !== x) { x = y; rules.push("spaces"); } }
+    if (opt.nul && isNullish(x)) { x = ""; rules.push("placeholder to blank"); }
+    if (x !== "") {
+      if (type === "number") {
+        const n = parseNumber(x, opt.dec);
+        if (n === null) bad = true; else { const y = String(Math.round(n * 100) / 100); if (y !== x) { x = y; rules.push("number"); } }
+      } else if (type === "date") {
+        const d = parseDate(x, opt.dayFirst);
+        if (d === null) bad = true; else if (d !== x) { x = d; rules.push("date to YYYY-MM-DD"); }
+      } else if (opt.kase !== "none") {
+        const y = opt.kase === "title" ? titleCase(x) : opt.kase === "upper" ? x.toUpperCase() : x.toLowerCase();
+        if (y !== x) { x = y; rules.push("case"); }
+      }
+    }
+    if (x !== v) log.push({ row: ri + 2, column: col, before: v, after: x, rule: rules.join(", ") });
+    if (bad) log.push({ row: ri + 2, column: col, before: v, after: x, rule: `NOT READ as ${type}: check by hand` });
+    return { v: x, before: v, changed: x !== v, bad };
+  }));
+  let rows = out.map((cells, i) => ({ cells, line: i + 2 }));
+  let removed = 0;
+  if (opt.dupes) {
+    const seen = new Set();
+    rows = rows.filter(r => {
+      const key = JSON.stringify(r.cells.map(c => c.v));
+      if (seen.has(key)) { removed++; log.push({ row: r.line, column: "(whole row)", before: "", after: "", rule: "exact duplicate removed" }); return false; }
+      seen.add(key); return true;
+    });
+  }
+  result = { rows, removed, log };
+  $("dl").disabled = $("dl_log").disabled = false;
+  $("f_col").disabled = $("f_run").disabled = false;
+  const textCols = raw.cols.filter(c => types[c] === "text");
+  $("f_col").innerHTML = textCols.map(c => `<option>${esc(c)}</option>`).join("");
+  renderStats(); renderGrid(); renderIssues(); renderLog();
+}
+$("run").addEventListener("click", clean);
+
+// ---------- spelling variants ----------
+function normName(s) {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/ø/g, "o").replace(/æ/g, "ae").replace(/å/g, "aa").replace(/&/g, " and ")
+    .replace(/\b(a\/s|aps|i\/s|p\/s|as|ab|ltd|limited|gmbh|inc|llc|co)\b\.?/g, " ")
+    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function jaroWinkler(a, b) {
+  if (a === b) return 1;
+  const m = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1);
+  const am = new Array(a.length).fill(false), bm = new Array(b.length).fill(false);
+  let matches = 0;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = Math.max(0, i - m); j < Math.min(b.length, i + m + 1); j++) {
+      if (!bm[j] && a[i] === b[j]) { am[i] = bm[j] = true; matches++; break; }
+    }
+  }
+  if (!matches) return 0;
+  let k = 0, trans = 0;
+  for (let i = 0; i < a.length; i++) if (am[i]) { while (!bm[k]) k++; if (a[i] !== b[k]) trans++; k++; }
+  const jaro = (matches / a.length + matches / b.length + (matches - trans / 2) / matches) / 3;
+  let p = 0; while (p < 4 && a[p] && a[p] === b[p]) p++;
+  return jaro + p * 0.1 * (1 - jaro);
+}
+
+let pairs = [];
+function findVariants() {
+  const col = $("f_col").value, ci = raw.cols.indexOf(col), thr = +$("f_thr").value;
+  const counts = new Map();
+  result.rows.forEach(r => { const v = r.cells[ci].v; if (v) counts.set(v, (counts.get(v) || 0) + 1); });
+  const vals = [...counts.keys()].slice(0, 3000);
+  const norm = vals.map(normName);
+  pairs = [];
+  for (let i = 0; i < vals.length; i++) for (let j = i + 1; j < vals.length; j++) {
+    const s = norm[i] === norm[j] ? 1 : jaroWinkler(norm[i], norm[j]);
+    if (s >= thr) {
+      // suggest the more frequent spelling as the one to keep
+      const [keep, other] = counts.get(vals[i]) >= counts.get(vals[j]) ? [vals[i], vals[j]] : [vals[j], vals[i]];
+      pairs.push({ col, ci, keep, other, score: s, decision: "undecided" });
+    }
+  }
+  pairs.sort((a, b) => b.score - a.score);
+  renderVariants();
+  showTab("t_variants");
+}
+$("f_run").addEventListener("click", findVariants);
+$("f_thr").addEventListener("input", e => $("f_thr_v").textContent = (+e.target.value).toFixed(2));
+
+function applyVariant(p) {
+  result.rows.forEach(r => {
+    const c = r.cells[p.ci];
+    if (c.v === p.other) {
+      result.log.push({ row: r.line, column: p.col, before: c.v, after: p.keep, rule: `spelling variant merged by user (similarity ${p.score.toFixed(2)})` });
+      c.v = p.keep; c.changed = true;
+    }
+  });
+  p.decision = "merged";
+  renderStats(); renderGrid(); renderLog(); renderVariants();
+}
+
+// ---------- rendering ----------
+function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch])); }
+
+function renderTypes() {
+  $("types").innerHTML = raw.cols.map(c => `<div class="coltype"><span title="${esc(c)}">${esc(c)}</span>
+    <select data-col="${esc(c)}">${["text", "number", "date"].map(t => `<option ${types[c] === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>`).join("");
+  $("types").querySelectorAll("select").forEach(s => s.addEventListener("change", e => { types[e.target.dataset.col] = e.target.value; }));
+  $("types").classList.remove("muted");
+}
+
+function renderStats() {
+  if (!raw) { $("stats").innerHTML = ""; return; }
+  const s = [[raw.rows.length, "rows loaded"]];
+  if (result) {
+    const cells = result.rows.flatMap(r => r.cells);
+    s.push([cells.filter(c => c.changed).length, "cells changed"], [cells.filter(c => c.bad).length, "need attention"],
+           [result.removed, "duplicate rows removed"], [result.rows.length, "rows after cleaning"]);
+  }
+  $("stats").innerHTML = s.map(([n, t]) => `<div class="stat"><b>${n.toLocaleString("en")}</b><span>${t}</span></div>`).join("");
+}
+
+function renderGrid() {
+  if (!raw) return;
+  const head = `<tr><th>Row</th>${raw.cols.map(c => `<th>${esc(c)} <span class="muted">(${types[c]})</span></th>`).join("")}</tr>`;
+  const rows = result ? result.rows : raw.rows.map((r, i) => ({ line: i + 2, cells: r.map(v => ({ v, before: v })) }));
+  const body = rows.slice(0, 500).map(r => `<tr><td class="muted">${r.line}</td>${r.cells.map(c =>
+    `<td class="${c.bad ? "bad" : c.changed ? "changed" : ""}">${c.changed ? `<span class="before">${esc(c.before) || "&nbsp;"}</span>` : ""}${esc(c.v)}</td>`).join("")}</tr>`).join("");
+  $("grid").innerHTML = `<table>${head}${body}</table>`;
+}
+
+function renderIssues() {
+  const list = [];
+  result.rows.forEach(r => r.cells.forEach((c, ci) => c.bad && list.push(`<tr><td>${r.line}</td><td>${esc(raw.cols[ci])}</td><td>${esc(c.v)}</td><td>${types[raw.cols[ci]]}</td></tr>`)));
+  $("issues").innerHTML = list.length ? `<table><tr><th>Row</th><th>Column</th><th>Value</th><th>Expected</th></tr>${list.join("")}</table>`
+    : `<p style="padding:10px" class="muted">Nothing needs attention.</p>`;
+}
+
+function renderLog() {
+  $("log").innerHTML = result.log.length ? `<table><tr><th>Row</th><th>Column</th><th>Before</th><th>After</th><th>Rule</th></tr>${
+    result.log.map(l => `<tr><td>${l.row}</td><td>${esc(l.column)}</td><td>${esc(l.before)}</td><td>${esc(l.after)}</td><td>${esc(l.rule)}</td></tr>`).join("")}</table>`
+    : `<p style="padding:10px" class="muted">No changes.</p>`;
+}
+
+function renderVariants() {
+  if (!pairs.length) { $("variants").innerHTML = `<p>No pairs above the threshold. Try a lower similarity.</p>`; return; }
+  $("variants").classList.remove("muted");
+  $("variants").innerHTML = `<p class="note">Suggested: replace the right value with the left one (the more frequent spelling). Check each pair.</p>` +
+    pairs.map((p, i) => `<div class="pair"><b>${esc(p.keep)}</b><span>${esc(p.other)}</span><span class="muted">${p.score.toFixed(2)}</span>
+      <span>${p.decision === "undecided" ? `<button data-i="${i}" data-a="merge">Same</button> <button class="ghost" data-i="${i}" data-a="keep">Different</button>`
+        : p.decision === "merged" ? `<span style="color:var(--ok)">Merged</span>` : `<span class="muted">Kept apart</span>`}</span></div>`).join("");
+  $("variants").querySelectorAll("button").forEach(b => b.addEventListener("click", () => {
+    const p = pairs[+b.dataset.i];
+    if (b.dataset.a === "merge") applyVariant(p); else { p.decision = "kept"; renderVariants(); }
+  }));
+}
+
+function showTab(id) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
+  ["t_data", "t_issues", "t_variants", "t_log"].forEach(t => $(t).classList.toggle("hidden", t !== id));
+}
+function renderTabs() { showTab("t_data"); }
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ---------- export ----------
+function download(name, rows) {
+  const csv = "﻿" + Papa.unparse(rows, { delimiter: $("sep").value });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+$("dl").addEventListener("click", () => download(`${fileName}_clean.csv`, [raw.cols, ...result.rows.map(r => r.cells.map(c => c.v))]));
+$("dl_log").addEventListener("click", () => download(`${fileName}_changelog.csv`,
+  [["row", "column", "before", "after", "rule"], ...result.log.map(l => [l.row, l.column, l.before, l.after, l.rule])]));
+
+// index.html?demo loads and cleans the sample file straight away
+if (new URLSearchParams(location.search).has("demo")) { $("sample").click(); clean(); }
+</script>
+</body>
+</html>
