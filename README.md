@@ -4,13 +4,13 @@
 
 A browser tool for the most common clean-up jobs on customer and finance data exported from different systems. It runs entirely in the browser: the file is never uploaded, so it can be used on confidential data.
 
-## Data Desk: the game version
+## Clean Merge: the game version
 
 **Play:** https://nihin22.github.io/data-cleaner/game.html
 
-A pixel-art desk game built on the same cleaning engine. You are the controller on month-end; rows from a messy ERP export land on your desk one at a time. Click each suspicious field (date, amount, customer name) and pick the clean value, then stamp the row **CLEAN** or **REJECT** (duplicates and unreadable values) before 17:00. The CFO sets new rules each day: Danish formats on day 1, duplicates and name variants on day 2, and a US branch that writes dates month first on day 3.
+A matching puzzle built on the same cleaning engine. The board is full of messy values such as `1.250,00 kr`, `DKK 1,250.00`, `03-04-2026`, `3. april 2026`, `NORDLYS APS` and `Nordlys Aps`. Select the tiles that mean the same thing and merge them into one clean value. Correct merges build a combo; merging values that only look alike costs a life. Four levels: amounts, dates, company names, and a month-end mix with traps such as `12,50` vs. `1.250` and Hansen Transport vs. Hansen Trading. X-ray shows the clean value under every tile for a few seconds, at a cost.
 
-The budget uses the cost logic from my Build-A-Case: a wrongly cleaned field costs DKK 75 of rework, a booked duplicate DKK 1,000. Every correct answer is computed by the tool's own parsing and matching functions, not written by hand, so the game and the tool always agree. Keys: C = clean, R = reject. `game.html?day=3` jumps to a day.
+Which tiles belong together is decided by the tool's own parsing and matching functions (the code is identical), not written by hand, so the game and the tool always agree. `game.html?level=3` jumps to a level.
 
 ## What it does
 
