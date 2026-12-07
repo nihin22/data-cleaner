@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Desk</title>
+<meta name="description" content="A pixel-art desk game about cleaning messy ERP exports: fix dates, amounts and customer names, and stamp each record clean or rejected before 17:00.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --wall: #232c47; --ink: #1d1d1d; --paper: #f1e8cf; --paper-edge: #d8caa4; --gold: #e8b21c;
+  --green: #22a065; --red: #c0273a; --slate: #3b4256; --slate-dark: #2b3142; --frame: #8d97ad; --night: #141a2b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--night); overflow: hidden; }
+body { font-family: Arial, Helvetica, sans-serif; color: var(--ink); }
+#viewport { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+#stage { position: relative; width: 1280px; height: 720px; transform-origin: center center; flex: none; }
+#bg { position: absolute; inset: 0; width: 1280px; height: 720px; image-rendering: pixelated; }
+.px { font-family: "Silkscreen", monospace; text-transform: uppercase; }
+.abs { position: absolute; }
+
+/* HUD */
+#hud-day { left: 876px; top: 12px; font-size: 48px; color: var(--paper); line-height: 1; }
+#hud-count { left: 876px; top: 62px; font-size: 22px; color: #8d97ad; }
+#hud-budget-l { left: 876px; top: 96px; font-size: 30px; color: #8d97ad; }
+#hud-budget { left: 876px; top: 128px; font-size: 40px; color: var(--gold); }
+#hud-budget.neg { color: #ff6b6b; }
+#calendar { left: 1060px; top: 120px; width: 76px; height: 82px; background: var(--paper); border: 4px solid #a9b2c6; text-align: center; }
+#calendar .top { background: var(--red); color: var(--paper); font-size: 18px; padding: 2px 0; }
+#calendar .num { font-size: 40px; color: var(--ink); line-height: 50px; }
+#clock { left: 1160px; top: 22px; image-rendering: pixelated; }
+#clocktext { left: 1150px; top: 150px; width: 120px; text-align: center; color: var(--paper); font-size: 20px; }
+
+/* trays */
+.tray { width: 276px; height: 190px; }
+.tray .stack { position: absolute; left: 20px; right: 20px; bottom: 54px; height: 110px; }
+.tray .sheet { position: absolute; left: 0; right: 0; height: 12px; background: var(--paper); border: 2px solid var(--paper-edge); }
+.tray .label { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; color: var(--paper); font-size: 26px; }
+.tray .count { position: absolute; right: 14px; top: 10px; color: var(--paper); font-size: 18px; }
+#tray-in { left: 32px; top: 232px; }
+#tray-clean { left: 976px; top: 232px; }
+#tray-reject { left: 976px; top: 436px; }
+
+/* the document */
+#doc { left: 432px; top: 24px; width: 420px; min-height: 360px; background: var(--paper); border: 4px solid var(--paper-edge);
+       box-shadow: 8px 8px 0 rgba(0,0,0,.35); padding: 18px 22px; font-size: 15px; transition: transform .25s, opacity .25s; }
+#doc.fly-clean { transform: translate(560px, 300px) scale(.4) rotate(8deg); opacity: 0; }
+#doc.fly-reject { transform: translate(560px, 500px) scale(.4) rotate(-8deg); opacity: 0; }
+#doc.enter { transform: translate(-420px, 220px) scale(.4); opacity: 0; }
+#doc h2 { margin: 0 0 2px; font-size: 19px; display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px solid var(--ink); padding-bottom: 8px; }
+#doc h2 small { font-size: 13px; letter-spacing: .5px; }
+#doc .meta { color: #5a5141; font-size: 13px; margin: 8px 0 10px; }
+#doc table { width: 100%; border-collapse: collapse; }
+#doc td { padding: 9px 4px; border-bottom: 1px solid var(--paper-edge); vertical-align: top; }
+#doc td:first-child { width: 120px; color: #5a5141; }
+.field { cursor: default; }
+.field.messy { cursor: pointer; background: #ffe28a; outline: 2px dashed #b8860b; padding: 1px 4px; }
+.field.messy::after { content: " ?"; font-weight: bold; color: #8a5a00; }
+.field.fixed { cursor: pointer; }
+.field .raw { text-decoration: line-through; color: #8a7f68; margin-right: 8px; }
+.field .new { color: #1b6e3c; font-weight: bold; }
+.field .new.unread { color: var(--red); }
+#doc .hint { margin-top: 12px; font-size: 13px; color: #5a5141; }
+#doc .memo { font-size: 15px; line-height: 1.5; }
+#doc .memo ul { padding-left: 18px; margin: 8px 0; }
+#doc .memo li { margin: 4px 0; }
+#doc .bigbtn { margin-top: 12px; }
+
+/* option popup */
+#pick { display: none; position: absolute; z-index: 5; background: #fffdf4; border: 3px solid var(--ink); box-shadow: 4px 4px 0 rgba(0,0,0,.4); padding: 6px; min-width: 220px; }
+#pick button { display: block; width: 100%; text-align: left; font: 15px Arial, sans-serif; background: none; border: 0; padding: 7px 8px; cursor: pointer; }
+#pick button:hover, #pick button:focus { background: #ffe28a; outline: none; }
+#pick .t { font-size: 12px; color: #5a5141; padding: 2px 8px 4px; }
+
+/* CFO speech */
+#bubble { left: 212px; top: 18px; width: 210px; background: #fffdf4; border: 3px solid var(--ink); padding: 8px 10px; font-size: 13px; line-height: 1.35; box-shadow: 4px 4px 0 rgba(0,0,0,.4); }
+#bubble::after { content: ""; position: absolute; left: -14px; top: 26px; border: 7px solid transparent; border-right-color: var(--ink); }
+#bubble.good { border-color: var(--green); }
+#bubble.bad { border-color: var(--red); }
+
+/* register note */
+#register { left: 36px; top: 440px; width: 268px; background: #fff7d6; border: 3px solid #c9b77a; padding: 8px 12px; font-size: 13px; transform: rotate(-1.5deg); box-shadow: 4px 4px 0 rgba(0,0,0,.3); }
+#register b { font-family: "Silkscreen", monospace; font-size: 13px; }
+#register ol { margin: 6px 0 0; padding-left: 20px; }
+#register li { margin: 1px 0; }
+
+/* stamp levers */
+.lever { width: 96px; height: 76px; border: 0; cursor: pointer; font-family: "Silkscreen", monospace; font-size: 34px; color: var(--paper);
+         box-shadow: inset -4px -4px 0 rgba(0,0,0,.35), 4px 4px 0 rgba(0,0,0,.4); }
+.lever:active { transform: translate(2px, 2px); box-shadow: inset -2px -2px 0 rgba(0,0,0,.35), 2px 2px 0 rgba(0,0,0,.4); }
+.lever:disabled { filter: grayscale(.8) brightness(.7); cursor: default; }
+#btn-clean { left: 984px; top: 636px; background: var(--green); }
+#btn-reject { left: 1096px; top: 636px; background: var(--red); }
+.lever small { display: block; font-size: 11px; }
+.bigbtn { font-family: "Silkscreen", monospace; font-size: 18px; background: var(--slate); color: var(--paper); border: 0; padding: 10px 18px; cursor: pointer; box-shadow: 4px 4px 0 rgba(0,0,0,.4); }
+.bigbtn:hover { background: #4b5470; }
+#links { left: 332px; top: 690px; font-size: 13px; }
+#links a { color: #e9dcb8; margin-right: 14px; }
+#rotate { display: none; position: fixed; inset: auto 0 0 0; text-align: center; color: #e9dcb8; font: 13px Arial, sans-serif; padding: 6px; }
+@media (orientation: portrait) and (max-width: 700px) { #rotate { display: block; } }
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage">
+  <canvas id="bg" width="320" height="180"></canvas>
+  <canvas id="cfo" class="abs" width="34" height="30" style="left:84px;top:52px;width:136px;height:120px;image-rendering:pixelated"></canvas>
+
+  <div id="bubble" class="abs">...</div>
+
+  <div id="hud-day" class="abs px">Day 1</div>
+  <div id="hud-count" class="abs px">0/5</div>
+  <div id="hud-budget-l" class="abs px">Budget</div>
+  <div id="hud-budget" class="abs px">0</div>
+  <canvas id="clock" class="abs" width="24" height="24" style="width:96px;height:96px"></canvas>
+  <div id="clocktext" class="abs px">09:00</div>
+  <div id="calendar" class="abs px"><div class="top">Day</div><div class="num" id="cal-num">1</div></div>
+
+  <div id="tray-in" class="abs tray"><div class="stack" id="stack-in"></div><div class="count px" id="count-in"></div><div class="label px">In</div></div>
+  <div id="tray-clean" class="abs tray"><div class="stack" id="stack-clean"></div><div class="count px" id="count-clean"></div><div class="label px">Clean</div></div>
+  <div id="tray-reject" class="abs tray"><div class="stack" id="stack-reject"></div><div class="count px" id="count-reject"></div><div class="label px">Rejected</div></div>
+  <div class="abs px" style="left:44px;top:171px;width:56px;text-align:center;font-size:17px;color:#7a4a2c">CFO</div>
+
+  <div id="register" class="abs"><b>Customer register</b><ol id="reglist"></ol></div>
+
+  <div id="doc" class="abs"></div>
+  <div id="pick"></div>
+
+  <button id="btn-clean" class="abs lever" title="Stamp CLEAN (key C)">C<small>clean</small></button>
+  <button id="btn-reject" class="abs lever" title="Stamp REJECT (key R)">R<small>reject</small></button>
+
+  <div id="links" class="abs"><a href="index.html">Open the real Data Cleaner</a><a href="https://github.com/nihin22/data-cleaner">Code</a></div>
+</div></div>
+<div id="rotate">Turn your phone sideways for a bigger desk.</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+// ---------------------------------------------------------------------------------------------
+// Cleaning engine: the same parsing and matching functions as the Data Cleaner tool (index.html).
+// The game's answers are computed by this code, never written by hand.
+// ---------------------------------------------------------------------------------------------
+const MONTHS = { jan: 1, januar: 1, january: 1, feb: 2, februar: 2, february: 2, mar: 3, marts: 3, march: 3, apr: 4, april: 4,
+  maj: 5, may: 5, jun: 6, juni: 6, june: 6, jul: 7, juli: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
+  okt: 10, oct: 10, oktober: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12 };
+
+function parseNumber(s, mode) {
+  let t = String(s).trim().toLowerCase();
+  if (!t) return null;
+  let neg = false;
+  if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+  t = t.replace(/(dkk|kr\.?|eur|usd|€|\$|£)/g, "").replace(/[\s ']/g, "");
+  if (t.endsWith("-")) { neg = true; t = t.slice(0, -1); }
+  if (t.startsWith("-")) { neg = !neg; t = t.slice(1); }
+  if (!/^[\d.,]+$/.test(t) || !/\d/.test(t)) return null;
+  const lastDot = t.lastIndexOf("."), lastComma = t.lastIndexOf(",");
+  let dec = null;
+  if (mode === "comma") dec = ",";
+  else if (mode === "point") dec = ".";
+  else if (lastDot >= 0 && lastComma >= 0) dec = lastDot > lastComma ? "." : ",";
+  else if (lastDot >= 0 || lastComma >= 0) {
+    const sepc = lastDot >= 0 ? "." : ",";
+    const parts = t.split(sepc);
+    dec = (parts.length > 2 || parts[parts.length - 1].length === 3) ? null : sepc;
+  }
+  const thou = dec === "," ? "." : dec === "." ? "," : null;
+  if (thou) t = t.split(thou).join("");
+  if (dec) { if (t.split(dec).length > 2) return null; t = t.replace(dec, "."); }
+  else t = t.replace(/[.,]/g, "");
+  const v = Number(t);
+  return Number.isFinite(v) ? (neg ? -v : v) : null;
+}
+
+function iso(y, m, d) {
+  if (y < 100) y += 2000;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function parseDate(s, dayFirst) {
+  const t = String(s).trim().toLowerCase();
+  if (!t) return null;
+  let m;
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ t].*)?$/))) return iso(+m[1], +m[2], +m[3]);
+  if ((m = t.match(/^(\d{1,2})[-.](\d{1,2})[-.](\d{2,4})$/))) return iso(+m[3], +m[2], +m[1]);
+  if ((m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/))) {
+    const a = +m[1], b = +m[2];
+    if (a > 12 && b <= 12) return iso(+m[3], b, a);
+    if (b > 12 && a <= 12) return iso(+m[3], a, b);
+    return dayFirst ? iso(+m[3], b, a) : iso(+m[3], a, b);
+  }
+  if ((m = t.match(/^(\d{1,2})\.?\s+([a-zæøå]+)\.?\s+(\d{4})$/)) && MONTHS[m[2]]) return iso(+m[3], MONTHS[m[2]], +m[1]);
+  if ((m = t.match(/^([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})$/)) && MONTHS[m[1]]) return iso(+m[3], MONTHS[m[1]], +m[2]);
+  return null;
+}
+
+function normName(s) {
+  return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/ø/g, "o").replace(/æ/g, "ae").replace(/å/g, "aa").replace(/&/g, " and ")
+    .replace(/\b(a\/s|aps|i\/s|p\/s|as|ab|ltd|limited|gmbh|inc|llc|co)\b\.?/g, " ")
+    .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function jaroWinkler(a, b) {
+  if (a === b) return 1;
+  const m = Math.max(0, Math.floor(Math.max(a.length, b.length) / 2) - 1);
+  const am = new Array(a.length).fill(false), bm = new Array(b.length).fill(false);
+  let matches = 0;
+  for (let i = 0; i < a.length; i++) {
+    for (let j = Math.max(0, i - m); j < Math.min(b.length, i + m + 1); j++) {
+      if (!bm[j] && a[i] === b[j]) { am[i] = bm[j] = true; matches++; break; }
+    }
+  }
+  if (!matches) return 0;
+  let k = 0, trans = 0;
+  for (let i = 0; i < a.length; i++) if (am[i]) { while (!bm[k]) k++; if (a[i] !== b[k]) trans++; k++; }
+  const jaro = (matches / a.length + matches / b.length + (matches - trans / 2) / matches) / 3;
+  let p = 0; while (p < 4 && a[p] && a[p] === b[p]) p++;
+  return jaro + p * 0.1 * (1 - jaro);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Game content: a fictional company's ERP export, day by day.
+// ---------------------------------------------------------------------------------------------
+const REGISTER = ["Atlas Trading Ltd", "Bølge Consult A/S", "Fjord & Co", "Hansen Transport", "Kastrup Catering",
+                  "Møller Byg A/S", "Nordlys ApS", "Skovgaard Revision"];
+const UNREADABLE = "Unreadable";
+
+const DAYS = [
+  { memo: ["Dates go in as YYYY-MM-DD.", "Amounts in DKK with a point as decimal mark: 1250.00.",
+           "Danish exports write 1.250,00: the comma is the decimal mark.", "If a value cannot be read, REJECT the row and we chase it."],
+    cfo: "Morning! The ERP export is a mess again. Clean what you can, reject what you can't read. The bank wants these figures by five.",
+    docs: [
+      { customer: "Nordlys ApS", inv: "INV-1001", date: "03-04-2026", amount: "1.250,00 kr", source: "DK" },
+      { customer: "Hansen Transport", inv: "INV-1002", date: "2026-04-07", amount: "2.100,75", source: "DK" },
+      { customer: "Kastrup Catering", inv: "INV-1003", date: "8. april 2026", amount: "640", source: "DK" },
+      { customer: "Skovgaard Revision", inv: "INV-1004", date: "not yet", amount: "8 400", source: "DK", decoys: { date: ["2026-04-09", "2026-09-04"] } },
+      { customer: "Atlas Trading Ltd", inv: "INV-1005", date: "10.04.2026", amount: "4.5k", source: "DK", decoys: { amount: ["4.50", "4500.00"] } },
+    ] },
+  { memo: ["Names must match the customer register exactly.", "The CRM and the ERP spell names differently: Bolge, NORDLYS APS, Fjord and Co.",
+           "Same customer + same invoice number = a duplicate. REJECT the copy, even if it came on an earlier day.",
+           "Negative amounts in brackets, (350,00), are credit notes: keep the minus."],
+    cfo: "Day two. Sales copied some invoices twice. If a duplicate gets through, we report revenue we never earned.",
+    docs: [
+      { customer: "NORDLYS APS", inv: "INV-1006", date: "14-04-2026", amount: "980,40", source: "DK" },
+      { customer: "Bolge Consult A/S", inv: "INV-1007", date: "15.04.2026", amount: "12.500,50", source: "DK" },
+      { customer: "Bølge Consult", inv: "INV-1007", date: "15-04-2026", amount: "12500,5", source: "DK" },
+      { customer: "Fjord and Co", inv: "INV-1008", date: "2026-04-16", amount: "(350,00)", source: "DK" },
+      { customer: "Moller Byg", inv: "INV-1009", date: "17-04-2026", amount: "15.000,00", source: "DK" },
+      { customer: "Kastrup Catering", inv: "INV-1003", date: "8. april 2026", amount: "640,00", source: "DK" },
+    ] },
+  { memo: ["Our new US branch exports dates month first: 04/05/2026 is 5 April.", "The Danish office writes 04/05/2026 for 4 May.",
+           "US amounts use a point as decimal mark: 1,980.40.", "Check the Source line before you fix a date or an amount.",
+           "A date that does not exist, like 31 April, cannot be read."],
+    cfo: "Last day of the close. The US branch sends its files today, so read the source line before you touch a date.",
+    docs: [
+      { customer: "Atlas Trading Limited", inv: "INV-2001", date: "04/05/2026", amount: "1,980.40", source: "US" },
+      { customer: "Skovgård Revision", inv: "INV-1010", date: "04/05/2026", amount: "8.400,00", source: "DK" },
+      { customer: "Hansen Transport", inv: "INV-1011", date: "31-04-2026", amount: "2.100,75", source: "DK", decoys: { date: ["2026-04-30", "2026-05-01"] } },
+      { customer: "Atlas Trading Ltd", inv: "INV-2002", date: "04/22/2026", amount: "12,500", source: "US" },
+      { customer: "Nordlys Aps", inv: "INV-1012", date: "30/04/2026", amount: "1.250", source: "DK" },
+      { customer: "Atlas Trading Ltd", inv: "INV-2001", date: "04/05/2026", amount: "1,980.40", source: "US" },
+    ] },
+];
+
+const COST = { rightDoc: 100, fieldWrong: -75, rejectedGood: -250, acceptedUnreadable: -500, acceptedDuplicate: -1000, leftInTray: -75 };
+const fmtAmt = v => v.toFixed(2);
+const fmtDKK = v => (v < 0 ? "-" : "") + Math.abs(v).toLocaleString("en-US");
+
+function bestNames(raw) {
+  return REGISTER.map(n => ({ n, s: jaroWinkler(normName(raw), normName(n)) })).sort((a, b) => b.s - a.s);
+}
+
+// Work out the correct answer for every document with the engine, in game order (duplicates span days).
+function buildTruth() {
+  const seen = new Set();
+  DAYS.forEach(day => day.docs.forEach(d => {
+    const us = d.source === "US", mode = us ? "point" : "comma";
+    const date = parseDate(d.date, !us), amount = parseNumber(d.amount, mode);
+    const best = bestNames(d.customer)[0];
+    const truth = {
+      customer: best.s >= 0.85 ? best.n : UNREADABLE,
+      date: date || UNREADABLE,
+      amount: amount === null ? UNREADABLE : fmtAmt(amount),
+    };
+    const unreadable = Object.values(truth).includes(UNREADABLE);
+    const key = truth.customer + "|" + d.inv;
+    const duplicate = !unreadable && seen.has(key);
+    if (!unreadable && !duplicate) seen.add(key);
+    d.truth = truth;
+    d.reason = unreadable ? "unreadable" : duplicate ? "duplicate" : null;
+    d.action = d.reason ? "reject" : "clean";
+    d.messy = {
+      customer: d.customer !== truth.customer,
+      date: d.date !== truth.date,
+      amount: !/^-?\d+\.\d{2}$/.test(d.amount),
+    };
+    d.options = {
+      customer: optionsFor("customer", d), date: optionsFor("date", d), amount: optionsFor("amount", d),
+    };
+  }));
+}
+
+function optionsFor(field, d) {
+  const us = d.source === "US", right = d.truth[field];
+  let opts = [right];
+  if (field === "customer") opts = bestNames(d.customer).slice(0, 3).map(x => x.n);
+  if (field === "date") {
+    const other = parseDate(d.date, us);              // the opposite day/month order
+    if (other) opts.push(other);
+    if (right !== UNREADABLE) {                       // the classic mistake: day and month swapped
+      const [y, m, dd] = right.split("-").map(Number);
+      const swapped = iso(y, dd, m);
+      if (swapped) opts.push(swapped);
+    }
+    (d.decoys && d.decoys.date || []).forEach(x => opts.push(x));
+    opts.push(UNREADABLE);
+    opts.push(d.date);                                // forgetting to reformat at all
+  }
+  if (field === "amount") {
+    const other = parseNumber(d.amount, us ? "comma" : "point");   // the opposite decimal mark
+    if (other !== null) opts.push(fmtAmt(other));
+    (d.decoys && d.decoys.amount || []).forEach(x => opts.push(x));
+    if (right !== UNREADABLE) opts.push(fmtAmt(+right * 100), fmtAmt(+right / 100));
+    opts.push(UNREADABLE);
+  }
+  opts = [...new Set(opts)].slice(0, 3);
+  if (!opts.includes(right)) opts[2] = right;
+  return shuffle(opts, d.inv + field);
+}
+
+function shuffle(arr, seed) {
+  let h = 0; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { h = (h * 1103515245 + 12345) >>> 0; const j = h % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+// ---------------------------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------------------------
+const S = { day: 0, idx: 0, budget: 0, minutes: 0, running: false, chosen: {}, log: [], counts: { clean: 0, reject: 0 }, dayStats: null, busy: false };
+const DAY_SECONDS = 150, START = 9 * 60, END = 17 * 60;
+
+// ---------------------------------------------------------------------------------------------
+// Pixel art
+// ---------------------------------------------------------------------------------------------
+const bg = $("bg").getContext("2d");
+function rect(c, x, y, w, h, col) { c.fillStyle = col; c.fillRect(x, y, w, h); }
+function drawBackground() {
+  const c = bg;
+  rect(c, 0, 0, 320, 180, "#232c47");
+  // monitor with city view
+  rect(c, 6, 3, 90, 52, "#3a4256"); rect(c, 9, 6, 84, 46, "#3a6fd8"); rect(c, 9, 7, 84, 1, "#8fb0f0");
+  const towers = [[10, 30, 10], [22, 22, 8], [32, 34, 9], [62, 20, 10], [74, 28, 8], [84, 24, 9]];
+  towers.forEach(([x, y, w]) => { rect(c, x, y, w, 52 - y, "#2a3352");
+    for (let yy = y + 3; yy < 50; yy += 3) for (let xx = x + 2; xx < x + w - 1; xx += 3) rect(c, xx, yy, 1, 1, "#9fb0d0"); });
+  rect(c, 4, 47, 94, 6, "#a8673a"); rect(c, 4, 52, 94, 2, "#7a4a2c");
+  rect(c, 10, 42, 16, 7, "#7a4a2c"); rect(c, 11, 43, 14, 5, "#e8b21c");           // name plate
+  rect(c, 72, 43, 6, 5, "#f4f1ea"); rect(c, 73, 44, 4, 1, "#c0273a");             // mug
+  // desk planks
+  rect(c, 0, 55, 320, 125, "#7a4a2c");
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let y = 55; y < 180; y += 16) {
+    rect(c, 0, y, 320, 1, "#5e3720");
+    const off = Math.floor(rnd() * 60);
+    for (let x = off; x < 320; x += 70 + Math.floor(rnd() * 40)) rect(c, x, y, 1, 16, "#5e3720");
+    for (let k = 0; k < 6; k++) rect(c, Math.floor(rnd() * 300), y + 3 + Math.floor(rnd() * 10), 10 + Math.floor(rnd() * 25), 1, "#9a6038");
+  }
+  // trays: IN (left), CLEAN and REJECT (right)
+  const tray = (x, y, label, col) => {
+    rect(c, x, y, 69, 47, "#8d97ad"); rect(c, x + 2, y + 2, 65, 43, "#3b4256"); rect(c, x + 2, y + 35, 65, 10, col);
+  };
+  tray(8, 58, "IN", "#141a2b"); tray(244, 58, "CLEAN", "#22a065"); tray(244, 109, "REJECTED", "#c0273a");
+}
+
+// CFO sprite (34 x 30), mouth toggles while talking
+const CFO = [
+  "..........KKKKKKKKKKKKKK..........",
+  "........KKKKKKKKKKKKKKKKKK........",
+  ".......KKKKKKKKKKKKKKKKKKKK.......",
+  ".......KKSSSSSSSSSSSSSSSSKK.......",
+  ".......KSSSSSSSSSSSSSSSSSSK.......",
+  "......SKKKKKKKKKSSKKKKKKKKKS......",
+  "......SKWWKKWWKKKKWWKKWWKKKS......",
+  "......SKKKKKKKKKSSKKKKKKKKKS......",
+  ".......SSSSSSSSSssSSSSSSSSS.......",
+  ".......SSSSSSSSsssSSSSSSSSS.......",
+  ".......SSSKKKKKKKKKKKKKKSSS.......",
+  ".......SSKKSMMMMMMMMMMSKKSS.......",
+  ".......SSKKKKKKKKKKKKKKKKSS.......",
+  "........SKKSKKSKKSKKSKKSKS........",
+  ".........SKKSKKSKKSKKSKKS.........",
+  "...........SSSSSSSSSSSS...........",
+  "........WWWWWWSRRSWWWWWW..........",
+  "......WWWWWWWWWRRWWWWWWWWW........",
+  ".....WWWWWWWWWWRRWWWWWWWWWW.......",
+  "....WWWWWWWWWWRRRRWWWWWWWWWW......",
+  "...WWWWWWWWWWWRRRRWWWWWWWWWWW.....",
+  "...WWWWWWWWWWWWRRWWWWWWWWWWWW.....",
+  "...WWWWWWWWWWWWWWWWWWWWWWWWWW.....",
+];
+const PAL = { K: "#121212", S: "#f2c7a0", s: "#d9a57d", W: "#f4f1ea", R: "#c0273a" };
+const cfo = $("cfo").getContext("2d");
+let mouthOpen = false;
+function drawCFO() {
+  cfo.clearRect(0, 0, 34, 30);
+  CFO.forEach((row, y) => [...row.padEnd(34, ".").slice(0, 34)].forEach((ch, x) => {
+    let col = PAL[ch];
+    if (ch === "M") col = mouthOpen ? "#c0273a" : "#121212";
+    if (col) { cfo.fillStyle = col; cfo.fillRect(x, y, 1, 1); }
+  }));
+}
+let talkTimer = null;
+function say(text, mood) {
+  const b = $("bubble");
+  b.textContent = text;
+  b.className = "abs" + (mood ? " " + mood : "");
+  clearInterval(talkTimer);
+  let n = 0;
+  talkTimer = setInterval(() => { mouthOpen = !mouthOpen; drawCFO(); if (++n > 10) { clearInterval(talkTimer); mouthOpen = false; drawCFO(); } }, 120);
+}
+
+const clk = $("clock").getContext("2d");
+function drawClock() {
+  const c = clk; c.clearRect(0, 0, 24, 24);
+  const circle = [[8, 1, 8], [5, 2, 14], [4, 3, 16], [3, 4, 18], [2, 5, 20], [2, 6, 20], [1, 7, 22], [1, 8, 22], [1, 9, 22], [1, 10, 22], [1, 11, 22],
+    [1, 12, 22], [1, 13, 22], [1, 14, 22], [1, 15, 22], [2, 16, 20], [2, 17, 20], [3, 18, 18], [4, 19, 16], [5, 20, 14], [8, 21, 8]];
+  circle.forEach(([x, y, w]) => rect(c, x, y, w, 1, "#f1e8cf"));
+  [[11, 2], [11, 20], [2, 11], [20, 11]].forEach(([x, y]) => rect(c, x, y, 2, 2, "#3b4256"));
+  const t = START + S.minutes, h = (t / 60) % 12, m = t % 60;
+  const hand = (angle, len, col) => { for (let r = 0; r <= len; r += 0.5) rect(c, Math.round(11.5 + Math.sin(angle) * r), Math.round(11.5 - Math.cos(angle) * r), 1, 1, col); };
+  hand(h / 12 * Math.PI * 2, 5, "#c0273a"); hand(m / 60 * Math.PI * 2, 8, "#121212");
+  const hh = String(Math.floor(t / 60)).padStart(2, "0"), mm = String(Math.floor(m)).padStart(2, "0");
+  $("clocktext").textContent = `${hh}:${mm}`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------------------------
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+function stack(id, n, max) {
+  $(id).innerHTML = Array.from({ length: Math.min(n, max) }, (_, i) => `<div class="sheet" style="bottom:${i * 9}px;left:${(i % 2) * 4}px"></div>`).join("");
+}
+function renderHUD() {
+  const day = DAYS[S.day];
+  $("hud-day").textContent = `Day ${S.day + 1}`;
+  $("cal-num").textContent = S.day + 1;
+  $("hud-count").textContent = `Row ${Math.min(S.idx + (S.running ? 1 : 0), day.docs.length)}/${day.docs.length}`;
+  $("hud-budget").textContent = fmtDKK(S.budget);
+  $("hud-budget").classList.toggle("neg", S.budget < 0);
+  const left = S.running ? day.docs.length - S.idx - 1 : (S.dayStats ? 0 : day.docs.length);
+  stack("stack-in", Math.max(left, 0), 8); $("count-in").textContent = Math.max(left, 0) + " left";
+  stack("stack-clean", S.counts.clean, 10); $("count-clean").textContent = S.counts.clean;
+  stack("stack-reject", S.counts.reject, 10); $("count-reject").textContent = S.counts.reject;
+  $("btn-clean").disabled = $("btn-reject").disabled = !S.running || S.busy;
+  drawClock();
+}
+
+function fieldHTML(d, f, label) {
+  const raw = d[f], chosen = S.chosen[f];
+  if (!d.messy[f]) return `<span class="field">${esc(raw)}</span>`;
+  if (chosen === undefined) return `<span class="field messy" data-f="${f}" tabindex="0">${esc(raw)}</span>`;
+  return `<span class="field fixed" data-f="${f}" tabindex="0"><span class="raw">${esc(raw)}</span><span class="new ${chosen === UNREADABLE ? "unread" : ""}">${esc(chosen)}</span></span>`;
+}
+
+function renderDoc() {
+  const d = DAYS[S.day].docs[S.idx];
+  $("doc").innerHTML = `
+    <h2><span>ERP export</span><small>ROW ${S.idx + 1} · ${d.source === "US" ? "US BRANCH" : "DANISH OFFICE"}</small></h2>
+    <div class="meta">Source: ${d.source === "US" ? "Atlas US branch file (US formats)" : "Danish ERP (Danish formats)"}</div>
+    <table>
+      <tr><td>Customer</td><td>${fieldHTML(d, "customer")}</td></tr>
+      <tr><td>Invoice no.</td><td>${esc(d.inv)}</td></tr>
+      <tr><td>Invoice date</td><td>${fieldHTML(d, "date")}</td></tr>
+      <tr><td>Amount (DKK)</td><td>${fieldHTML(d, "amount")}</td></tr>
+    </table>
+    <div class="hint">Click each yellow field and pick the clean value. Then stamp <b>C</b> clean or <b>R</b> reject.</div>`;
+  $("doc").querySelectorAll(".field[data-f]").forEach(el => {
+    el.addEventListener("click", e => openPick(el.dataset.f, el));
+    el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openPick(el.dataset.f, el); } });
+  });
+}
+
+function openPick(f, el) {
+  if (!S.running || S.busy) return;
+  const d = DAYS[S.day].docs[S.idx];
+  const label = { customer: "Match to the register", date: "Clean date (YYYY-MM-DD)", amount: "Clean amount (DKK)" }[f];
+  const p = $("pick");
+  p.innerHTML = `<div class="t">${label}</div>` + d.options[f].map(o => `<button data-v="${esc(o)}">${esc(o)}</button>`).join("");
+  const r = el.getBoundingClientRect(), st = $("stage").getBoundingClientRect(), k = st.width / 1280;
+  p.style.left = ((r.left - st.left) / k) + "px"; p.style.top = ((r.bottom - st.top) / k + 4) + "px";
+  p.style.display = "block";
+  p.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { S.chosen[f] = b.dataset.v; p.style.display = "none"; renderDoc(); }));
+  p.querySelector("button").focus();
+}
+document.addEventListener("click", e => { if (!$("pick").contains(e.target) && !e.target.closest(".field")) $("pick").style.display = "none"; });
+
+function memo(html) { $("doc").innerHTML = `<div class="memo">${html}</div>`; }
+
+// ---------------------------------------------------------------------------------------------
+// Flow
+// ---------------------------------------------------------------------------------------------
+function showDayStart() {
+  const day = DAYS[S.day];
+  S.running = false; S.idx = 0; S.minutes = 0; S.dayStats = null;
+  S.dayStart = { budget: S.budget, log: S.log.length };
+  memo(`<h2 class="px" style="margin:0 0 6px;font-size:20px">Memo from the CFO · Day ${S.day + 1}</h2>
+        <ul>${day.memo.map(m => `<li>${esc(m)}</li>`).join("")}</ul>
+        <p style="font-size:13px;color:#5a5141">A clean row is worth DKK 100 of saved Excel work. A field cleaned wrongly costs DKK 75 to fix later.
+        Rejecting a good row costs DKK 250. Letting an unreadable row through costs DKK 500, a duplicate DKK 1,000. Rows left at 17:00 cost DKK 75.</p>
+        <button class="bigbtn" id="start">Start day ${S.day + 1}</button>`);
+  $("start").addEventListener("click", startDay);
+  say(day.cfo);
+  renderHUD();
+}
+
+let tick = null;
+function startDay() {
+  S.running = true; S.chosen = {};
+  renderDoc(); renderHUD();
+  clearInterval(tick);
+  tick = setInterval(() => {
+    S.minutes = Math.min(END - START, S.minutes + (END - START) / DAY_SECONDS);
+    drawClock();
+    if (S.minutes >= END - START) endDay(true);
+  }, 1000);
+}
+
+function stamp(action) {
+  if (!S.running || S.busy) return;
+  const d = DAYS[S.day].docs[S.idx];
+  let delta = 0, notes = [];
+  if (d.action === "clean" && action === "clean") {
+    delta += COST.rightDoc;
+    ["customer", "date", "amount"].forEach(f => {
+      if (!d.messy[f]) return;
+      const got = S.chosen[f];
+      if (got !== d.truth[f]) { delta += COST.fieldWrong; notes.push(`${f} should be ${d.truth[f]}${got === undefined ? " (not cleaned)" : `, not ${got}`}`); }
+    });
+    say(notes.length ? `Booked, but: ${notes.join("; ")}. That's DKK ${-COST.fieldWrong * notes.length} of rework.` : pick(["Clean and booked. Nice.", "Perfect row.", "That one reconciles. Next!"]), notes.length ? "bad" : "good");
+  } else if (d.action === "reject" && action === "reject") {
+    delta += COST.rightDoc;
+    say(d.reason === "duplicate" ? `Good catch: ${d.truth.customer} ${d.inv} is already booked.` : "Right, we can't book what we can't read. I'll chase it.", "good");
+  } else if (d.action === "clean") {
+    delta += COST.rejectedGood;
+    say(`That row was fine: ${d.truth.customer}, ${d.truth.date}, DKK ${d.truth.amount}. Now someone has to re-enter it.`, "bad");
+  } else if (d.reason === "duplicate") {
+    delta += COST.acceptedDuplicate;
+    say(`Duplicate! ${d.truth.customer} ${d.inv} was already booked. We just reported revenue twice.`, "bad");
+  } else {
+    delta += COST.acceptedUnreadable;
+    const what = Object.entries(d.truth).filter(([, v]) => v === UNREADABLE).map(([k]) => k).join(" and ");
+    say(`We booked a row with an unreadable ${what}. The auditors will love that.`, "bad");
+  }
+  S.budget += delta;
+  S.log.push({ day: S.day, inv: d.inv, action, correct: action === d.action, delta });
+  S.counts[action]++;
+  S.busy = true; $("pick").style.display = "none";
+  $("doc").classList.add(action === "clean" ? "fly-clean" : "fly-reject");
+  renderHUD();
+  setTimeout(() => {
+    $("doc").classList.remove("fly-clean", "fly-reject");
+    S.idx++; S.chosen = {}; S.busy = false;
+    if (S.idx >= DAYS[S.day].docs.length) { endDay(false); return; }
+    $("doc").classList.add("enter"); renderDoc(); renderHUD();
+    requestAnimationFrame(() => requestAnimationFrame(() => $("doc").classList.remove("enter")));
+  }, 280);
+}
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+function endDay(timeUp) {
+  clearInterval(tick);
+  const day = DAYS[S.day];
+  const left = timeUp ? day.docs.length - S.idx : 0;
+  S.budget += left * COST.leftInTray;
+  S.running = false;
+  const todays = S.log.slice(S.dayStart.log);
+  const right = todays.filter(l => l.correct).length;
+  S.dayStats = { right, total: day.docs.length, left, earned: S.budget - S.dayStart.budget };
+  const last = S.day === DAYS.length - 1;
+  memo(`<h2 class="px" style="margin:0 0 6px;font-size:20px">${timeUp ? "17:00, time's up" : "Tray empty"} · Day ${S.day + 1}</h2>
+        <p>Rows handled correctly: <b>${right} of ${day.docs.length}</b>${left ? ` (${left} left in the tray)` : ""}</p>
+        <p>Budget today: <b>DKK ${fmtDKK(S.dayStats.earned)}</b> · total <b>DKK ${fmtDKK(S.budget)}</b></p>
+        ${last ? finalText() : `<button class="bigbtn" id="next">Next day</button>`}`);
+  if (!last) $("next").addEventListener("click", () => { S.day++; showDayStart(); });
+  else $("again").addEventListener("click", () => location.reload());
+  say(S.dayStats.earned >= 400 ? "Good day. The numbers reconcile." : S.dayStats.earned >= 0 ? "We survived. Read my memo again tomorrow." : "That cost us money. Let's talk about it.", S.dayStats.earned >= 0 ? "good" : "bad");
+  renderHUD();
+}
+
+function finalText() {
+  const max = DAYS.reduce((a, d) => a + d.docs.length, 0) * COST.rightDoc;
+  const grade = S.budget >= max * 0.9 ? "Senior controller" : S.budget >= max * 0.6 ? "Controller" : S.budget >= 0 ? "Junior controller" : "Back to the spreadsheet";
+  return `<p>Month closed. Final budget <b>DKK ${fmtDKK(S.budget)}</b> of a possible DKK ${fmtDKK(max)}. Title: <b>${grade}</b>.</p>
+    <p style="font-size:13px;color:#5a5141">Every answer in this game was computed by the same cleaning engine as the
+    <a href="index.html">Data Cleaner</a>, which does the same work on a whole file in one go.</p>
+    <button class="bigbtn" id="again">Play again</button>`;
+}
+
+$("btn-clean").addEventListener("click", () => stamp("clean"));
+$("btn-reject").addEventListener("click", () => stamp("reject"));
+document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("#pick")) { if (e.key === "Escape") $("pick").style.display = "none"; return; }
+  if (e.key === "c" || e.key === "C") stamp("clean");
+  if (e.key === "r" || e.key === "R") stamp("reject");
+});
+
+function fit() {
+  const k = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+  $("stage").style.transform = `scale(${k})`;
+}
+window.addEventListener("resize", fit);
+
+// ---------------------------------------------------------------------------------------------
+buildTruth();
+$("reglist").innerHTML = REGISTER.map(n => `<li>${esc(n)}</li>`).join("");
+drawBackground(); drawCFO(); fit();
+showDayStart();
+const params = new URLSearchParams(location.search);
+if (params.has("day")) { S.day = Math.min(DAYS.length, Math.max(1, +params.get("day") || 1)) - 1; showDayStart(); startDay(); }   // game.html?day=3 jumps to a day
+if (params.has("selftest")) {
+  document.title = JSON.stringify(DAYS.map(d => d.docs.map(x => [x.inv, x.action, x.reason, x.truth, x.options])));
+}
+</script>
+</body>
+</html>

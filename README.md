@@ -4,6 +4,14 @@
 
 A browser tool for the most common clean-up jobs on customer and finance data exported from different systems. It runs entirely in the browser: the file is never uploaded, so it can be used on confidential data.
 
+## Data Desk: the game version
+
+**Play:** https://nihin22.github.io/data-cleaner/game.html
+
+A pixel-art desk game built on the same cleaning engine. You are the controller on month-end; rows from a messy ERP export land on your desk one at a time. Click each suspicious field (date, amount, customer name) and pick the clean value, then stamp the row **CLEAN** or **REJECT** (duplicates and unreadable values) before 17:00. The CFO sets new rules each day: Danish formats on day 1, duplicates and name variants on day 2, and a US branch that writes dates month first on day 3.
+
+The budget uses the cost logic from my Build-A-Case: a wrongly cleaned field costs DKK 75 of rework, a booked duplicate DKK 1,000. Every correct answer is computed by the tool's own parsing and matching functions, not written by hand, so the game and the tool always agree. Keys: C = clean, R = reject. `game.html?day=3` jumps to a day.
+
 ## What it does
 
 1. **Load** a CSV or Excel file (first sheet).
